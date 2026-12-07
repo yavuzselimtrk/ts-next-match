@@ -10,50 +10,51 @@
   }
 })();
 
-// ---- Fikstür (TSL) — saatler yoksa 19:00 varsayıyoruz
-const RAW_FIXTURE = [
-  { d:"2025-08-11", opp:"Kocaelispor", home:true },
-  { d:"2025-08-18", opp:"Kasımpaşa", home:false },
-  { d:"2025-08-24", opp:"Antalyaspor", home:true },
-  { d:"2025-08-31", opp:"Samsunspor", home:true },
-  { d:"2025-09-14", opp:"Fenerbahçe", home:false },
-  { d:"2025-09-20", opp:"Gaziantep FK", home:true },
-  { d:"2025-09-27", opp:"Fatih Karagümrük", home:false },
-  { d:"2025-10-03", opp:"Kayserispor", home:true },
-  { d:"2025-10-18", opp:"Çaykur Rizespor", home:false },
-  { d:"2025-10-25", opp:"Eyüpspor", home:true },
-  { d:"2025-11-01", opp:"Galatasaray", home:false },
-  { d:"2025-11-08", opp:"Alanyaspor", home:true },
-  { d:"2025-11-24", opp:"Başakşehir", home:false },
-  { d:"2025-11-29", opp:"Konyaspor", home:true },
-  { d:"2025-12-07", opp:"Göztepe", home:false },
-  { d:"2025-12-14", opp:"Beşiktaş", home:true },
-  { d:"2025-12-21", opp:"Gençlerbirliği", home:false },
-  { d:"2026-01-18", opp:"Kocaelispor", home:false },
-  { d:"2026-01-25", opp:"Kasımpaşa", home:true },
-  { d:"2026-02-01", opp:"Antalyaspor", home:false },
-  { d:"2026-02-08", opp:"Samsunspor", home:false },
-  { d:"2026-02-15", opp:"Fenerbahçe", home:true },
-  { d:"2026-02-22", opp:"Gaziantep FK", home:false },
-  { d:"2026-03-01", opp:"Fatih Karagümrük", home:true },
-  { d:"2026-03-08", opp:"Kayserispor", home:false },
-  { d:"2026-03-15", opp:"Çaykur Rizespor", home:true },
-  { d:"2026-03-22", opp:"Eyüpspor", home:false },
-  { d:"2026-04-05", opp:"Galatasaray", home:true },
-  { d:"2026-04-12", opp:"Alanyaspor", home:false },
-  { d:"2026-04-19", opp:"Başakşehir", home:true },
-  { d:"2026-04-26", opp:"Konyaspor", home:false },
-  { d:"2026-05-03", opp:"Göztepe", home:true },
-  { d:"2026-05-10", opp:"Beşiktaş", home:false },
-  { d:"2026-05-17", opp:"Gençlerbirliği", home:true }
-];
+// ---- Fikstür: GitHub Actions çıktısı. Pages kopyası çevrimdışı kaynak yedeğidir.
+const FIXTURE_REMOTE = "https://raw.githubusercontent.com/yavuzselimtrk/ts-next-match/main/data/fixtures.json";
+const FIXTURE_LOCAL = "./data/fixtures.json";
+const TZ = "Europe/Istanbul";
+const dateOptions = { timeZone: TZ, day: "numeric", month: "long", year: "numeric" };
+const timeOptions = { timeZone: TZ, hour: "2-digit", minute: "2-digit" };
+let MATCHES = [];
+let fixtureState = "loading";
+let checkedAt = 0;
 
-const MATCHES = RAW_FIXTURE.map(x => ({
-  date: `${x.d}T19:00:00+03:00`,
-  opponent: x.opp,
-  home: x.home,
-  competition: "TSL"
-})).sort((a,b) => new Date(a.date) - new Date(b.date));
+async function refreshFixtures() {
+  for (const url of [FIXTURE_REMOTE, FIXTURE_LOCAL]) {
+    try {
+      const res = await fetch(url, { cache: "no-cache", signal: AbortSignal.timeout(7000) });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      const check = Date.parse(data.checkedAt);
+      if (!Number.isFinite(check) || !Array.isArray(data.matches)) throw new Error("Geçersiz fikstür");
+      const matches = data.matches.filter(m => typeof m.opponent === "string" && typeof m.home === "boolean" &&
+        m.competition === "TSL" && (m.day === null || /^\d{4}-\d{2}-\d{2}$/.test(m.day)) &&
+        (m.date === null || Number.isFinite(Date.parse(m.date))));
+      if (matches.length !== data.matches.length) throw new Error("Geçersiz maç");
+      if (check < checkedAt) continue;
+      MATCHES = matches.sort((a,b) => (a.day || "9999").localeCompare(b.day || "9999") ||
+        (a.date || "").localeCompare(b.date || ""));
+      checkedAt = check;
+      fixtureState = url === FIXTURE_REMOTE ? "updated" : "cached";
+      draw();
+      return;
+    } catch (error) { console.warn("Fikstür kaynağı okunamadı:", error); }
+  }
+  fixtureState = checkedAt ? "cached" : "error";
+  draw();
+}
+
+const escapeHTML = value => String(value).replace(/[&<>"']/g, char =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+const normalized = value => value.toLocaleLowerCase('tr-TR').normalize('NFKD')
+  .replace(/\p{M}/gu, '').replace(/ı/g, 'i');
+const todayInIstanbul = () => new Intl.DateTimeFormat('sv-SE', {
+  timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit'
+}).format(new Date());
+const dateLabel = match => match.day
+  ? new Date(match.day + 'T12:00:00+03:00').toLocaleDateString('tr-TR', dateOptions)
+  : 'Tarih açıklanmadı';
 
 const COMP_NAMES  = { TSL: "Trendyol Süper Lig" };
 const COMP_EMOJIS = { TSL: "🇹🇷" };
@@ -66,19 +67,24 @@ const toDate = iso => new Date(iso);
 function getFilteredMatches(){
   const homeVal = $('#homeFilter').value;  // all | home | away
   const compVal = $('#compFilter').value;  // all | TSL
-  const q = $('#searchInput').value.trim().toLowerCase();
+  const q = normalized($('#searchInput').value.trim());
 
   return MATCHES.filter(m => {
     const byHome = homeVal === 'all' ? true : (homeVal === 'home' ? m.home : !m.home);
     const byComp = compVal === 'all' ? true : m.competition === compVal;
-    const bySearch = q ? m.opponent.toLowerCase().includes(q) : true;
+    const bySearch = q ? normalized(m.opponent).includes(q) : true;
     return byHome && byComp && bySearch;
   });
 }
 
+function upcoming(list) {
+  const now = Date.now();
+  const today = todayInIstanbul();
+  return list.filter(m => m.date ? Date.parse(m.date) > now : !m.day || m.day >= today);
+}
+
 function getNextMatch(list){
-  const now = new Date();
-  return (list || MATCHES).find(m => toDate(m.date) > now);
+  return upcoming(list)[0];
 }
 
 // ---- CANLI SKOR (Maçkolik) ---------------------------------------------------
@@ -125,7 +131,7 @@ function parseLive(data){
 // ---- Render ------------------------------------------------------------------
 function renderCountdown(nextMatch){
   const el = $('#countdown');
-  if(!nextMatch){ el.innerHTML = ''; return; }
+  if(!nextMatch?.date){ el.innerHTML = ''; return; }
 
   const now = new Date();
   const target = toDate(nextMatch.date);
@@ -147,39 +153,45 @@ function renderCountdown(nextMatch){
 
 function renderNextMatchCard(nextMatch, live){
   const el = $('#nextMatchCard');
-  if(!nextMatch){
-    el.innerHTML = `<h3>🏁 Sıradaki maç yok</h3>`;
-    return;
-  }
-  const d = toDate(nextMatch.date);
-
-  // canlı ise skoru bas
+  // Canlı skor, gelecek fikstür boş olsa da bağımsız gösterilir.
   if(live && (live.status.includes("live") || live.minute!=null)){
     el.classList.add('live-box');
     el.innerHTML = `
       <h3>🔴 Canlı Maç <span class="live-badge">LIVE</span></h3>
-      <div class="match-details"><strong>${live.home} vs ${live.away}</strong></div>
+      <div class="match-details"><strong>${escapeHTML(live.home)} vs ${escapeHTML(live.away)}</strong></div>
       <div class="scoreline">${live.hs} - ${live.as}</div>
-      <div class="match-details">${live.minute ? ("'" + live.minute) : "Devam ediyor"}</div>
-      <div class="competition">${COMP_EMOJIS[nextMatch.competition]} ${COMP_NAMES[nextMatch.competition]}</div>
+      <div class="match-details">${live.minute ? escapeHTML(live.minute) + "'" : "Devam ediyor"}</div>
     `;
     return;
   } else {
     el.classList.remove('live-box');
   }
 
+  if (!nextMatch) {
+    const title = fixtureState === "loading" ? "Fikstür yükleniyor…" :
+      fixtureState === "error" || fixtureState === "cached" || Date.now() - checkedAt > 24 * 3600000
+        ? "Güncel fikstür doğrulanamadı"
+        : "Açıklanmış yeni lig maçı yok";
+    el.innerHTML = `<h3>${title}</h3>`;
+    return;
+  }
+
+  const opponent = escapeHTML(nextMatch.opponent);
+  const time = nextMatch.date
+    ? toDate(nextMatch.date).toLocaleTimeString('tr-TR', timeOptions)
+    : 'Saat açıklanmadı';
   // normal kart
   el.innerHTML = `
     <h3>Bir Sonraki Maç</h3>
     <div class="match-details">
-      <strong>${nextMatch.home ? '🏠 TRABZONSPOR' : '✈️ ' + nextMatch.opponent}
-        - ${nextMatch.home ? nextMatch.opponent : 'TRABZONSPOR 🐺'}</strong>
+      <strong>${nextMatch.home ? '🏠 TRABZONSPOR' : '✈️ ' + opponent}
+        - ${nextMatch.home ? opponent : 'TRABZONSPOR 🐺'}</strong>
     </div>
     <div class="match-details">
-      📅 ${d.toLocaleDateString('tr-TR', { weekday:'long', day:'numeric', month:'long', year:'numeric' })}
+      📅 ${dateLabel(nextMatch)}
     </div>
     <div class="match-details">
-      🕐 ${d.toLocaleTimeString('tr-TR', { hour:'2-digit', minute:'2-digit' })}
+      🕐 ${time}
     </div>
     <div class="competition">${COMP_EMOJIS[nextMatch.competition]} ${COMP_NAMES[nextMatch.competition]}</div>
   `;
@@ -187,28 +199,26 @@ function renderNextMatchCard(nextMatch, live){
 
 function renderList(list){
   const el = $('#matchesList');
-  const now = new Date();
+  list = upcoming(list);
 
   if(list.length === 0){
-    el.innerHTML = `<div class="match-item"><div class="match-text">Eşleşme bulunamadı.</div></div>`;
+    el.innerHTML = `<div class="match-item"><div class="match-text">${fixtureState === 'loading' ? 'Yükleniyor…' : 'Gösterilecek maç bulunamadı.'}</div></div>`;
     return;
   }
 
   el.innerHTML = list
-    .filter(m => toDate(m.date) > now)   // geçmişleri gizliyoruz (istersen kaldır)
     .slice(0, 40)
     .map(m => {
-      const d = toDate(m.date);
       const homeName = 'Trabzonspor';
-      const awayName = m.opponent;
+      const awayName = escapeHTML(m.opponent);
       const oppLine = m.home ? `${homeName} vs ${awayName}` : `${awayName} vs ${homeName}`;
       return `
         <div class="match-item">
           <div class="match-text">
             <div class="match-opponents">${oppLine}</div>
             <div class="match-meta">
-              ${d.toLocaleDateString('tr-TR', { day:'2-digit', month:'2-digit', year:'numeric' })}
-              • ${d.toLocaleTimeString('tr-TR', { hour:'2-digit', minute:'2-digit' })}
+              ${dateLabel(m)}
+              • ${m.date ? toDate(m.date).toLocaleTimeString('tr-TR', timeOptions) : 'Saat açıklanmadı'}
               • ${m.home ? 'Ev' : 'Deplasman'}
               • ${COMP_NAMES[m.competition]}
             </div>
@@ -219,12 +229,19 @@ function renderList(list){
 }
 
 // ---- Çizim & döngüler --------------------------------------------------------
+let countdownMatchId;
 function draw(){
   const list = getFilteredMatches();
   const next = getNextMatch(list) || getNextMatch(MATCHES);
+  countdownMatchId = next?.id;
   renderCountdown(next);
   renderNextMatchCard(next, window.__LIVE_TS__);
   renderList(list);
+  const stamp = checkedAt ? new Date(checkedAt).toLocaleString('tr-TR', { timeZone: TZ }) : '';
+  const stale = checkedAt && Date.now() - checkedAt > 24 * 3600000;
+  $('#fixtureStatus').textContent = !checkedAt
+    ? (fixtureState === 'error' ? 'Fikstür alınamadı. ' : '')
+    : (stale || fixtureState === 'cached' ? 'Son kayıtlı veri: ' : 'Son kontrol: ') + stamp + ' (TSİ) • ';
 }
 
 // filtre olayları
@@ -236,7 +253,8 @@ document.getElementById('searchInput').addEventListener('input', draw);
 setInterval(()=>{
   const list = getFilteredMatches();
   const next = getNextMatch(list) || getNextMatch(MATCHES);
-  renderCountdown(next);
+  if (next?.id !== countdownMatchId) draw();
+  else renderCountdown(next);
 }, 1000);
 
 // canlı skoru 15 sn’de bir güncelle
@@ -249,3 +267,7 @@ setInterval(pollLive, 15000);
 
 // ilk çizim
 draw();
+
+
+refreshFixtures();
+setInterval(refreshFixtures, 15 * 60 * 1000);
