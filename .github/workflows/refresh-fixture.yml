@@ -1,0 +1,33 @@
+name: Trabzonspor fikstürünü güncelle
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/refresh-fixture.yml'
+      - 'scripts/update_fixtures.py'
+permissions:
+  contents: write
+concurrency:
+  group: trabzonspor-fixture
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: TFF fikstürünü al
+        run: python3 scripts/update_fixtures.py
+      - name: Fikstürü yayımla
+        run: |
+          git diff --quiet -- data/fixtures.json && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- data/fixtures.json
+          git commit -m 'TFF fikstürünü güncelle'
+          git pull --rebase
+          git push
